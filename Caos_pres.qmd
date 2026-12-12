@@ -10,20 +10,22 @@ format: pptx
 # Load the saved model later
 simplegampl <- readRDS(file = "D:\\Нова папка\\caos\\panelcaos_model_nors.rds")
 simplegamplrs = readRDS(file = "D:\\Нова папка\\caos\\panelcaos_modelrs.rds")
+simplegampl = readRDS(file="D:\\PositStuff\\panel\\caos_modelup2026.rds")
 # Code not mine as i hate making prediction grids#
 library(tidyverse)
 library(rstanarm)
 library(performance)
+library(readxl)
 # 1. Known status at 6 days before the concert
-current_day     <- 5
-current_tickets <- 263
-
+current_day     <- 20
+current_tickets <- 34
  future_data <- data.frame(
 number_of_days_until_concert = (current_day - 1):0, # Days 5, 4, 3, 2, 1, 0
-is_winter = factor(1, levels = c(0, 1)),            # Change to 1 if numeric in your data                                   # Optional: set to actual Day 6
-season = NA                                         # Or set to current season name without re.form = NA
+is_winter = factor(0, levels = c(0, 1)),            # Change to 1 if numeric in your data                                   # Optional: set to actual Day 6 
+season = factor("spring2026", levels = levels(simplegampl$data$season))
+#season = NA                                  # Or set to current season name without re.form = NA
 )
-future_draws <- posterior_predict(simplegampl, newdata = future_data, re.form = NA)
+future_draws <- posterior_predict(simplegampl, newdata = future_data,re.form = NA)
 
 # 4. Add cumulative future sales onto the 220 tickets already sold
 cum_future_draws <- current_tickets + t(apply(future_draws, 1, cumsum)) 
@@ -45,12 +47,11 @@ anchor_row <- data.frame(
   cum_high90 = current_tickets,
   cum_low50  = current_tickets,
   cum_high50 = current_tickets
-)
-
+) 
 plot_df <- rbind(anchor_row, future_data)
 ```
 ```{r}
-compare_performance(simplegampl,simplegamplrs,metrics = c("LOOIC","R2"))
+#compare_performance(simplegampl,simplegamplrs,metrics = c("LOOIC","R2"))
 ```
 
 ```{r}
@@ -58,12 +59,14 @@ plot_nonlinear(simplegampl)
 ```
 ```{r}
 # 7. Plot the updated forecast from Day 6 to Concert Day (0)
+Book1 <- read_excel("c:/Users/User/Downloads/Book1.xlsx", sheet = "Sheet3")
+Book1$cumsales = cumsum(Book1$Count)
 ggplot(plot_df, aes(x = number_of_days_until_concert)) +
   geom_ribbon(aes(ymin = cum_low90, ymax = cum_high90, fill = "90% Prediction Interval"), alpha = 0.2) +
   geom_ribbon(aes(ymin = cum_low50, ymax = cum_high50, fill = "50% Prediction Interval"), alpha = 0.4) +
   geom_line(aes(y = cum_median), color = "#1e8449", linewidth = 1.2) +
   geom_point(data = anchor_row, aes(y = cum_median), color = "#145a32", size = 3) +
-  scale_x_reverse(breaks = 6:0) +
+  scale_x_reverse(breaks = 15:0) +
   scale_fill_manual(
     name = "Uncertainty",
     values = c("90% Prediction Interval" = "#58d68d", "50% Prediction Interval" = "#28b463")
@@ -75,7 +78,7 @@ ggplot(plot_df, aes(x = number_of_days_until_concert)) +
     y = "Cumulative Tickets Sold"
   ) +
   theme_minimal() +
-  theme(legend.position = "top")
+  theme(legend.position = "top") + geom_line(data = Book1,aes(x=number_of_days_until_concert,y=cumsales))
 ```
 
 
@@ -101,7 +104,7 @@ hist(final_totals)
 ```{r}
 library(modelbased)
 library(see)
-pred = modelbased::estimate_relation(simplegampl,data = future_data)
+pred = modelbased::estimate_relation(simplegampl,data = future_data,ci=0.90,predict = "prediction")
 ggplot(pred, aes(x = number_of_days_until_concert, y = Predicted)) +
   geom_ribbon(aes(ymin = CI_low, ymax = CI_high), alpha = 0.2) +
   geom_line(linewidth = 1) +
@@ -109,7 +112,19 @@ ggplot(pred, aes(x = number_of_days_until_concert, y = Predicted)) +
   labs(
     x = "Days Until Concert",
     y = "Predicted Tickets",
-    caption = "Shaded band shows 95% credible interval (CI)"
+    caption = "Shaded band shows 90% credible interval (CI)"
   ) +
-  theme_minimal()
+  theme_minimal() + geom_line(data = Book1,aes(x=number_of_days_until_concert,y=Count))
+#Note that the sales start following the posterior closely from days 9 and 10 which is when predictions become reliable, conversely the concert was running hot from the 15th to the 10th day
 ```
+
+```{r}
+new_season = data.frame(tickets = Book1$Count,
+season = c(sapply(rep(1,16),FUN = function(x) print("winter2026"))),
+is_winter = c(seq(1:16)^0),
+number_of_days_until_concert = c(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0))
+
+new_season <- new_season %>%
+  mutate(is_winter = as.factor(is_winter))
+
+caos_panel <- bind_rows(caos_panel, new_season)

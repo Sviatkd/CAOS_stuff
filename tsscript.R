@@ -21,7 +21,23 @@ mutate(season=factor(season),
     mutate(tickets_lag1 = lag(tickets, 1)) %>%
   ungroup() %>%
   filter(!is.na(tickets_lag1))
+caos_panel <- caos_panel %>%
+  group_by(season) %>% # Replace 'concert_id' with your actual concert ID column name
+  mutate(
+    release_lead_time = max(number_of_days_until_concert, na.rm = TRUE),
+    first_3_days = as.integer(number_of_days_until_concert >= (release_lead_time - 2))
+  ) %>%
+  ungroup()
+Book1 <- read_excel("c:/Users/User/Downloads/Book1.xlsx", sheet = "Sheet3")
+new_season = data.frame(tickets = Book1$Count,
+season = c(sapply(rep(1,16),FUN = function(x) print("winter2026"))),
+is_winter = c(seq(1:16)^0),
+number_of_days_until_concert = c(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0))
 
+new_season <- new_season %>%
+  mutate(is_winter = as.factor(is_winter))
+
+caos_panel <- bind_rows(caos_panel, new_season)
 simplegam = gam(tickets~s(number_of_days_until_concert,by=is_winter)+s(season,bs="re"),data = caos_panel)
 simplegamp = gam(tickets~s(number_of_days_until_concert,by=is_winter)+s(season,bs="re")+lag(change_tickets,1),data = caos_panel,family = nb(),method = "MLE")
 simplegamp_null = gam(tickets~s(number_of_days_until_concert)+s(season,bs="re")+lag(change_tickets,1),data = caos_panel,family = nb(),method = "MLE")
@@ -30,14 +46,28 @@ simplegamp_null = stan_gamm4(change_tickets~s(number_of_days_until_concert)+lag(
 simplegamp = gam(change_tickets~s(number_of_days_until_concert,by=is_winter)+lag(change_tickets,1),data = caos_panel)
 simplegamp_null = gam(change_tickets~s(number_of_days_until_concert)+lag(change_tickets,1),data = caos_panel)
 set.seed(123)
-simplegamp = stan_gamm4(tickets~s(number_of_days_until_concert,by=is_winter)+tickets_lag1,random=~(1|season),data = caos_panel,cores=8,chains=8,adapt_delta = 0.99,prior_smooth = exponential(2),family = neg_binomial_2())
+simplegamp = stan_gamm4(tickets~s(number_of_days_until_concert,by=is_winter),random=~(1|season),data = caos_panel,cores=6,chains=6,adapt_delta = 0.99,prior_smooth = exponential(2),family = neg_binomial_2())
 simplegamp_null = stan_gamm4(tickets~s(number_of_days_until_concert)+tickets_lag1,random=~(1|season),data = caos_panel,cores=8,chains=8,adapt_delta = 0.99,prior_smooth = exponential(2),family=neg_binomial_2())
 fullloo = loo(simplegamp,cores = 8,k_threshold = 0.7)
 nullloo = loo(simplegamp_null,cores = 8,k_threshold = 0.7)
-loo_compare(fullloo,nullloo)
-saveRDS(simplegamp, file = "caos_model.rds")
 
+simplegamp_rs <- stan_gamm4(
+  tickets ~
+    s(number_of_days_until_concert, by = is_winter) +
+    s(number_of_days_until_concert, season, bs = "fs"),
+  random = ~(1 | season),
+  data = caos_panel,
+  cores = 6,
+  chains = 6,
+  adapt_delta = 0.99,
+  prior_smooth = exponential(2),
+  family = neg_binomial_2()
+)
+loo_compare(fullloo,nullloo)
+saveRDS(simplegamp, file = "caos_modelup2026.rds")
+saveRDS(simplegamp_rs, file = "caos_modelrs.rds")
 # Load the saved model later
+simplegampl <- readRDS(file = "caos_model.rds")
 simplegampl <- readRDS(file = "caos_model.rds")
 # Code not mine as i hate making prediction grids#
 library(ggplot2)
